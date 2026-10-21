@@ -1,0 +1,61 @@
+syntax = "proto3";
+package ratemon.finance.v1;
+
+import "common.proto";
+
+message ReportingPeriod {
+  string id = 1;
+  string label = 2;
+  string period_start = 3;
+  string period_end = 4;
+  string status = 5;
+}
+
+message ProductPeriodFact {
+  string product_id = 1;
+  string product_type = 2;
+  string avg_balance = 3;
+  string interest_amount = 4;
+  string avg_rate = 5;
+  string new_volume = 6;
+}
+
+message BankPeriodMetrics {
+  string period_id = 1;
+  string interest_income = 2;
+  string interest_expense = 3;
+  string net_interest_income = 4;
+  string avg_earning_assets = 5;
+  string avg_interest_bearing_liabilities = 6;
+  string nim = 7;
+  string spread = 8;
+}
+
+message GetPeriodRequest { string id = 1; }
+message ListPeriodsRequest {}
+message ListPeriodsResponse { repeated ReportingPeriod periods = 1; }
+message GetPeriodFactsRequest { string period_id = 1; repeated string product_ids = 2; string product_type = 3; ratemon.common.v1.Sort sort = 4; }
+message GetPeriodFactsResponse { repeated ProductPeriodFact facts = 1; }
+message GetBankMetricsRequest { string period_id = 1; }
+message LoadPeriodFactsRequest {
+  ratemon.common.v1.Actor actor = 5;
+  string period_label = 1; string period_start = 2; string period_end = 3;
+  repeated ProductPeriodFact facts = 4;
+}
+message ClosePeriodRequest { ratemon.common.v1.Actor actor = 1; string period_id = 2; }
+message PortfolioGroup { string product_type = 1; int32 product_count = 2; string total_balance = 3; string total_interest = 4; string weighted_avg_rate = 5; string balance_share_pct = 6; }
+message PortfolioSummary { string period_id = 1; repeated PortfolioGroup groups = 2; string total_balance = 3; string net_interest_income = 4; }
+message MetricsTrendRequest { string date_from = 1; string date_to = 2; }
+message MetricsTrendPoint { string period_id = 1; string label = 2; string net_interest_income = 3; string nim = 4; string spread = 5; string nii_change = 6; string nii_change_pct = 7; string nim_change = 8; }
+message MetricsTrendResponse { repeated MetricsTrendPoint points = 1; }
+
+service FinancialMetricsService {
+  rpc GetPeriod(GetPeriodRequest) returns (ReportingPeriod);
+  rpc ListPeriods(ListPeriodsRequest) returns (ListPeriodsResponse);
+  rpc GetPeriodFacts(GetPeriodFactsRequest) returns (GetPeriodFactsResponse);
+  rpc GetBankMetrics(GetBankMetricsRequest) returns (BankPeriodMetrics);
+  rpc LoadPeriodFacts(LoadPeriodFactsRequest) returns (ReportingPeriod);
+  rpc ClosePeriod(ClosePeriodRequest) returns (ReportingPeriod);
+  rpc GetPortfolioSummary(GetPeriodRequest) returns (PortfolioSummary);
+  rpc GetMetricsTrend(MetricsTrendRequest) returns (MetricsTrendResponse);
+}

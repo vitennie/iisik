@@ -1,0 +1,57 @@
+syntax = "proto3";
+package ratemon.analysis.v1;
+
+import "common.proto";
+
+message RateChange { string product_id = 1; string new_rate = 2; string volume_change_pct = 3; }
+
+message ScenarioSummary {
+  string id = 1;
+  string scenario_type = 2;
+  string status = 3;
+  string proposal_id = 4;
+  string nii_delta = 5;
+  string nim_delta = 6;
+}
+
+message ScenarioResult {
+  string product_id = 1;
+  string metric = 2;
+  string base_value = 3;
+  string projected_value = 4;
+  string delta = 5;
+  string delta_pct = 6;
+}
+
+message Scenario {
+  ScenarioSummary summary = 1;
+  string name = 2;
+  string base_period_id = 3;
+  string compare_period_id = 4;
+  int32 horizon_months = 5;
+  string author_id = 6;
+  repeated ScenarioResult results = 7;
+}
+
+message GetScenarioRequest { string id = 1; }
+message ListScenariosRequest { string scenario_type = 1; string status = 2; string proposal_id = 3; ratemon.common.v1.Sort sort = 4; }
+message ListScenariosResponse { repeated Scenario scenarios = 1; }
+message RunForecastRequest {
+  string name = 1; string base_period_id = 2; int32 horizon_months = 3;
+  ratemon.common.v1.Actor actor = 4; string proposal_id = 5; repeated RateChange changes = 6;
+}
+message RunRetrospectiveRequest {
+  string name = 1; string product_id = 2; string period_before_id = 3;
+  string period_after_id = 4; ratemon.common.v1.Actor actor = 5;
+}
+message PreviewRequest { string base_period_id = 1; int32 horizon_months = 2; repeated RateChange changes = 3; }
+message PreviewResponse { repeated ScenarioResult results = 1; string nii_delta = 2; string nim_delta = 3; }
+
+service ImpactAnalysisService {
+  rpc GetScenarioSummary(GetScenarioRequest) returns (ScenarioSummary);
+  rpc GetScenario(GetScenarioRequest) returns (Scenario);
+  rpc ListScenarios(ListScenariosRequest) returns (ListScenariosResponse);
+  rpc Preview(PreviewRequest) returns (PreviewResponse);
+  rpc RunForecast(RunForecastRequest) returns (Scenario);
+  rpc RunRetrospective(RunRetrospectiveRequest) returns (Scenario);
+}

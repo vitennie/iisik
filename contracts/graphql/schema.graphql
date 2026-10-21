@@ -1,0 +1,529 @@
+scalar Date
+scalar DateTime
+scalar Decimal
+
+enum UserRole { ADMIN RATE_MANAGER ANALYST ALCO_MEMBER RISK_MANAGER }
+enum ProductType { DEPOSIT LOAN }
+enum ClientSegment { RETAIL CORPORATE }
+enum ProposalStatus { DRAFT SUBMITTED APPROVED REJECTED }
+enum DecisionType { APPROVE REJECT }
+enum PeriodStatus { OPEN CLOSED }
+enum ScenarioType { FORECAST RETROSPECTIVE }
+enum ScenarioStatus { CREATED CALCULATED OUTDATED FAILED }
+enum ImpactMetric {
+  INTEREST_INCOME INTEREST_EXPENSE NII NIM
+  AVG_BALANCE AVG_RATE RATE_EFFECT VOLUME_EFFECT
+}
+enum RuleType { SPREAD_TO_BENCHMARK MIN_NIM }
+enum Comparison { LESS_THAN GREATER_THAN }
+enum Severity { INFO WARNING CRITICAL }
+enum AlertStatus { OPEN ACKNOWLEDGED RESOLVED }
+enum SortDirection { ASC DESC }
+enum ProductSortField { CODE NAME TERM CURRENT_RATE SPREAD }
+enum ProposalSortField { CREATED_AT EFFECTIVE_FROM RATE_CHANGE NII_DELTA }
+enum FactSortField { AVG_BALANCE INTEREST_AMOUNT AVG_RATE }
+enum ScenarioSortField { CREATED_AT NII_DELTA }
+enum AlertSortField { DETECTED_AT SEVERITY }
+enum RateChangeDirection { INCREASE DECREASE }
+
+type User {
+  id: ID!
+  login: String
+  fullName: String!
+  email: String!
+  role: UserRole!
+  department: String
+  isActive: Boolean!
+}
+
+"Активная сессия пользователя (хранится в Redis)"
+type Session {
+  sessionId: ID!
+  createdAt: DateTime!
+  lastSeenAt: DateTime!
+  "Оставшееся время жизни сессии без активности, с"
+  expiresIn: Int!
+  ip: String!
+  userAgent: String!
+  "Сессия текущего запроса"
+  current: Boolean!
+  user: User!
+}
+
+"Результат входа: JWT и сведения о сессии"
+type AuthPayload {
+  accessToken: String!
+  tokenType: String!
+  "Окончание срока действия JWT"
+  expiresAt: DateTime!
+  sessionId: ID!
+  "Время жизни сессии без активности, с"
+  sessionTtl: Int!
+  user: User!
+}
+
+type MarketIndicator {
+  id: ID!
+  code: String!
+  name: String!
+  currency: String!
+  unit: String!
+  source: String!
+  "Актуальное значение на дату (по умолчанию – сегодня)"
+  latestValue(onDate: Date): IndicatorValue
+  "История значений за интервал"
+  values(from: Date!, to: Date!): [IndicatorValue!]!
+  "Статистика значений за интервал (агрегация)"
+  statistics(from: Date!, to: Date!): IndicatorStatistics!
+}
+
+type IndicatorValue {
+  date: Date!
+  value: Decimal!
+}
+
+type Product {
+  id: ID!
+  code: String!
+  name: String!
+  productType: ProductType!
+  clientSegment: ClientSegment!
+  currency: String!
+  termMonths: Int!
+  isActive: Boolean!
+  benchmark: MarketIndicator!
+  "Ставка, действующая на дату"
+  currentRate(onDate: Date): RateVersion
+  rateHistory(from: Date, to: Date): [RateVersion!]!
+  "Спред ставки продукта к ориентиру, п. п."
+  spreadToBenchmark(onDate: Date): Decimal
+  proposals(status: ProposalStatus): [RateChangeProposal!]!
+  periodFact(periodId: ID!): ProductPeriodFact
+}
+
+type RateVersion {
+  id: ID!
+  rate: Decimal!
+  effectiveFrom: Date!
+  effectiveTo: Date
+  proposal: RateChangeProposal
+}
+
+type ImpactSummary {
+  scenarioId: ID!
+  niiDelta: Decimal!
+  nimDelta: Decimal!
+}
+
+type RateChangeProposal {
+  id: ID!
+  product: Product!
+  author: User!
+  currentRate: Decimal!
+  proposedRate: Decimal!
+  "proposedRate - currentRate, п. п."
+  rateChange: Decimal!
+  effectiveFrom: Date!
+  justification: String!
+  status: ProposalStatus!
+  "Значение ориентира на момент подготовки предложения"
+  benchmarkValue: Decimal
+  impactSummary: ImpactSummary
+  impactScenario: ImpactScenario
+  decisions: [ProposalDecision!]!
+  createdAt: DateTime!
+  submittedAt: DateTime
+  decidedAt: DateTime
+}
+
+type ProposalDecision {
+  id: ID!
+  reviewer: User!
+  decision: DecisionType!
+  comment: String
+  decidedAt: DateTime!
+}
+
+type ReportingPeriod {
+  id: ID!
+  label: String!
+  periodStart: Date!
+  periodEnd: Date!
+  status: PeriodStatus!
+  bankMetrics: BankPeriodMetrics
+  facts(productType: ProductType, sort: FactSort): [ProductPeriodFact!]!
+}
+
+type ProductPeriodFact {
+  id: ID!
+  product: Product!
+  period: ReportingPeriod!
+  avgBalance: Decimal!
+  interestAmount: Decimal!
+  avgRate: Decimal!
+  newVolume: Decimal!
+}
+
+type BankPeriodMetrics {
+  interestIncome: Decimal!
+  interestExpense: Decimal!
+  netInterestIncome: Decimal!
+  avgEarningAssets: Decimal!
+  avgInterestBearingLiabilities: Decimal!
+  "Чистая процентная маржа, % годовых"
+  nim: Decimal!
+  "Процентный спред, п. п."
+  spread: Decimal!
+  calculatedAt: DateTime!
+}
+
+type ImpactScenario {
+  id: ID!
+  name: String!
+  scenarioType: ScenarioType!
+  status: ScenarioStatus!
+  horizonMonths: Int!
+  basePeriod: ReportingPeriod!
+  comparePeriod: ReportingPeriod
+  author: User!
+  proposal: RateChangeProposal
+  rateChanges: [ScenarioRateChange!]!
+  results(productId: ID): [ScenarioResult!]!
+  "Изменение ЧПД по банку за горизонт"
+  niiDelta: Decimal
+  createdAt: DateTime!
+  calculatedAt: DateTime
+}
+
+type ScenarioRateChange {
+  product: Product!
+  baseBalance: Decimal!
+  currentRate: Decimal!
+  newRate: Decimal!
+  volumeChangePct: Decimal!
+}
+
+type ScenarioResult {
+  "null – показатель по банку в целом"
+  product: Product
+  metric: ImpactMetric!
+  baseValue: Decimal!
+  projectedValue: Decimal!
+  delta: Decimal!
+  deltaPct: Decimal
+}
+
+"Оценка влияния без сохранения сценария"
+type ImpactPreview {
+  horizonMonths: Int!
+  results: [ScenarioResult!]!
+  niiDelta: Decimal!
+  nimDelta: Decimal!
+}
+
+type MonitoringRule {
+  id: ID!
+  name: String!
+  ruleType: RuleType!
+  product: Product
+  comparison: Comparison!
+  threshold: Decimal!
+  severity: Severity!
+  isActive: Boolean!
+  createdBy: User!
+  "Текущее значение контролируемой величины"
+  currentValue: Decimal
+  isViolated: Boolean!
+}
+
+type Alert {
+  id: ID!
+  rule: MonitoringRule!
+  product: Product
+  detectedValue: Decimal!
+  threshold: Decimal!
+  severity: Severity!
+  message: String!
+  status: AlertStatus!
+  detectedAt: DateTime!
+  acknowledgedBy: User
+  acknowledgedAt: DateTime
+}
+
+type Notification {
+  id: ID!
+  recipient: User!
+  eventType: String!
+  title: String!
+  body: String!
+  isRead: Boolean!
+  alert: Alert
+  createdAt: DateTime!
+}
+
+type ProductRateOverview {
+  product: Product!
+  currentRate: Decimal
+  benchmarkCode: String!
+  benchmarkValue: Decimal
+  spread: Decimal
+}
+
+type RatePolicyDashboard {
+  onDate: Date!
+  products: [ProductRateOverview!]!
+  benchmarks: [MarketIndicator!]!
+  latestPeriod: ReportingPeriod
+  pendingProposals: [RateChangeProposal!]!
+  openAlerts: [Alert!]!
+}
+
+type IndicatorStatistics {
+  count: Int!
+  minValue: Decimal
+  maxValue: Decimal
+  avgValue: Decimal
+  firstValue: Decimal
+  lastValue: Decimal
+  "Изменение за интервал, п. п."
+  change: Decimal
+}
+
+type StatusCount {
+  status: String!
+  count: Int!
+}
+
+type ProposalStatistics {
+  total: Int!
+  byStatus: [StatusCount!]!
+  approvalRate: Decimal
+  avgApprovedRateChange: Decimal
+  expectedNiiDelta: Decimal!
+}
+
+type PortfolioGroup {
+  productType: ProductType!
+  productCount: Int!
+  totalBalance: Decimal!
+  totalInterest: Decimal!
+  weightedAvgRate: Decimal!
+  balanceSharePct: Decimal!
+}
+
+type PortfolioSummary {
+  period: ReportingPeriod!
+  groups: [PortfolioGroup!]!
+  totalBalance: Decimal!
+  netInterestIncome: Decimal!
+}
+
+type MetricsTrendPoint {
+  label: String!
+  netInterestIncome: Decimal!
+  nim: Decimal!
+  spread: Decimal!
+  niiChange: Decimal
+  niiChangePct: Decimal
+  nimChange: Decimal
+}
+
+type AlertStatistics {
+  total: Int!
+  byStatus: [StatusCount!]!
+  bySeverity: [StatusCount!]!
+  openCritical: Int!
+}
+
+input ProductFilter {
+  productType: ProductType
+  clientSegment: ClientSegment
+  currency: String
+  activeOnly: Boolean = true
+  search: String
+}
+
+input ProposalFilter {
+  status: ProposalStatus
+  productId: ID
+  authorId: ID
+  productType: ProductType
+  direction: RateChangeDirection
+  createdFrom: Date
+  createdTo: Date
+  effectiveFrom: Date
+  effectiveTo: Date
+}
+
+input ScenarioFilter {
+  scenarioType: ScenarioType
+  status: ScenarioStatus
+  proposalId: ID
+}
+
+input AlertFilter {
+  status: AlertStatus
+  severity: Severity
+  productId: ID
+  detectedFrom: Date
+  detectedTo: Date
+}
+
+input ProductSort { field: ProductSortField!, direction: SortDirection! = ASC }
+input ProposalSort { field: ProposalSortField!, direction: SortDirection! = DESC }
+input FactSort { field: FactSortField!, direction: SortDirection! = DESC }
+input ScenarioSort { field: ScenarioSortField!, direction: SortDirection! = DESC }
+input AlertSort { field: AlertSortField!, direction: SortDirection! = DESC }
+
+input RateChangeInput {
+  productId: ID!
+  newRate: Decimal!
+  "Ожидаемое изменение объема портфеля, %"
+  volumeChangePct: Decimal = 0
+}
+
+input ImpactPreviewInput {
+  basePeriodId: ID!
+  horizonMonths: Int!
+  changes: [RateChangeInput!]!
+}
+
+input RecordIndicatorValueInput {
+  indicatorCode: String!
+  date: Date!
+  value: Decimal!
+}
+
+input PeriodFactInput {
+  productId: ID!
+  avgBalance: Decimal!
+  interestAmount: Decimal!
+  avgRate: Decimal!
+  newVolume: Decimal!
+}
+
+input LoadPeriodFactsInput {
+  periodLabel: String!
+  periodStart: Date!
+  periodEnd: Date!
+  facts: [PeriodFactInput!]!
+}
+
+input CreateRateProposalInput {
+  productId: ID!
+  proposedRate: Decimal!
+  effectiveFrom: Date!
+  justification: String!
+}
+
+input ReviseRateProposalInput {
+  proposalId: ID!
+  proposedRate: Decimal
+  effectiveFrom: Date
+  justification: String
+}
+
+input DecideRateProposalInput {
+  proposalId: ID!
+  decision: DecisionType!
+  comment: String
+}
+
+input RunForecastInput {
+  name: String!
+  basePeriodId: ID!
+  horizonMonths: Int!
+  changes: [RateChangeInput!]!
+  proposalId: ID
+}
+
+input RunRetrospectiveInput {
+  name: String!
+  productId: ID!
+  periodBeforeId: ID!
+  periodAfterId: ID!
+}
+
+input LoginInput {
+  login: String!
+  password: String!
+}
+
+input RegisterUserInput {
+  login: String!
+  password: String!
+  fullName: String!
+  email: String!
+  role: UserRole!
+  department: String = null
+}
+
+input CreateMonitoringRuleInput {
+  name: String!
+  ruleType: RuleType!
+  comparison: Comparison!
+  threshold: Decimal!
+  severity: Severity!
+  productId: ID
+}
+
+type Query {
+  user(id: ID!): User
+  users(role: UserRole): [User!]!
+  "Текущий пользователь (по JWT)"
+  me: User!
+  "Активные сессии: свои; администратор – любого пользователя"
+  activeSessions(userId: ID = null): [Session!]!
+
+  marketIndicators: [MarketIndicator!]!
+  marketIndicator(code: String!): MarketIndicator
+
+  products(filter: ProductFilter, sort: ProductSort): [Product!]!
+  product(id: ID!): Product
+
+  rateProposals(filter: ProposalFilter, sort: ProposalSort): [RateChangeProposal!]!
+  rateProposal(id: ID!): RateChangeProposal
+  "Статистика предложений (агрегация)"
+  proposalStatistics(filter: ProposalFilter): ProposalStatistics!
+
+  reportingPeriods: [ReportingPeriod!]!
+  reportingPeriod(id: ID!): ReportingPeriod
+  "Структура портфеля за период (агрегация)"
+  portfolioSummary(periodId: ID!): PortfolioSummary!
+  "Динамика ЧПД, ЧПМ и спреда"
+  metricsTrend(from: Date, to: Date): [MetricsTrendPoint!]!
+
+  impactScenarios(filter: ScenarioFilter, sort: ScenarioSort): [ImpactScenario!]!
+  impactScenario(id: ID!): ImpactScenario
+  "Быстрая оценка влияния изменения ставок без сохранения (С4)"
+  impactPreview(input: ImpactPreviewInput!): ImpactPreview!
+
+  monitoringRules(activeOnly: Boolean = true): [MonitoringRule!]!
+  alerts(filter: AlertFilter, sort: AlertSort): [Alert!]!
+  "Количество сигналов по статусам и критичности"
+  alertStatistics: AlertStatistics!
+  notifications(unreadOnly: Boolean = false): [Notification!]!
+
+  "Сводная панель процентной политики (С9)"
+  ratePolicyDashboard(onDate: Date): RatePolicyDashboard!
+}
+
+type Mutation {
+  login(input: LoginInput!): AuthPayload!
+  logout: Boolean!
+  registerUser(input: RegisterUserInput!): User!
+  setUserActive(userId: ID!, isActive: Boolean!): User!
+  revokeSession(sessionId: ID!): Boolean!
+  recordIndicatorValue(input: RecordIndicatorValueInput!): IndicatorValue!
+  loadPeriodFacts(input: LoadPeriodFactsInput!): ReportingPeriod!
+  closeReportingPeriod(periodId: ID!): ReportingPeriod!
+  createRateProposal(input: CreateRateProposalInput!): RateChangeProposal!
+  reviseRateProposal(input: ReviseRateProposalInput!): RateChangeProposal!
+  runForecastAnalysis(input: RunForecastInput!): ImpactScenario!
+  submitRateProposal(proposalId: ID!): RateChangeProposal!
+  decideRateProposal(input: DecideRateProposalInput!): RateChangeProposal!
+  createMonitoringRule(input: CreateMonitoringRuleInput!): MonitoringRule!
+  acknowledgeAlert(alertId: ID!): Alert!
+  runRetrospectiveAnalysis(input: RunRetrospectiveInput!): ImpactScenario!
+  markNotificationRead(notificationId: ID!): Notification!
+}

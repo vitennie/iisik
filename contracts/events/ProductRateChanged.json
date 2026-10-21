@@ -1,0 +1,27 @@
+{
+  "topic": "ratepolicy.rates",
+  "key": "product_id",
+  "producer": "rate-policy-service",
+  "consumers": [
+    "monitoring-service",
+    "impact-analysis-service"
+  ],
+  "description": "Изменилась действующая ставка продукта (С6)",
+  "example": {
+    "event_id": "0f8d7c2e-5a1b-4c3d-9e8f-1a2b3c4d5e6f",
+    "event_type": "ProductRateChanged",
+    "event_version": 1,
+    "occurred_at": "2026-09-01T09:15:00+03:00",
+    "producer": "rate-policy-service",
+    "payload": {
+      "product_id": "3b2c...",
+      "product_code": "DEP_RET_BYN_12M",
+      "product_type": "DEPOSIT",
+      "benchmark_code": "REFINANCING_RATE",
+      "old_rate": "11.500",
+      "new_rate": "11.000",
+      "effective_from": "2026-10-01",
+      "proposal_id": "a41f..."
+    }
+  }
+}

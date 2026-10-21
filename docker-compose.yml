@@ -1,0 +1,72 @@
+name: ratemon
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: ratemon
+      POSTGRES_PASSWORD: ratemon
+      POSTGRES_DB: postgres
+    ports:
+      - "5433:5432"
+    volumes:
+      - ./db/init:/docker-entrypoint-initdb.d:ro
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ratemon -d postgres"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+
+  redis:
+    image: redis:7-alpine
+    ports:
+      - "6379:6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+
+  auth:
+    build: .
+    command: ["uvicorn", "auth_service.main:app", "--host", "0.0.0.0", "--port", "8001"]
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    environment:
+      AUTH_DATABASE_URL: postgresql+psycopg://ratemon:ratemon@postgres:5432/auth_db
+      REDIS_URL: redis://redis:6379/0
+      JWT_SECRET: ${JWT_SECRET:-ratemon-jwt-secret-change-in-production}
+      SERVICE_TOKEN: ${SERVICE_TOKEN:-ratemon-service-token}
+      ACCESS_TOKEN_TTL: "28800"
+      SESSION_TTL: "1800"
+      SEED_ON_STARTUP: "true"
+    ports:
+      - "8001:8001"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8001/health')"]
+      interval: 3s
+      timeout: 3s
+      retries: 30
+
+  app:
+    build: .
+    depends_on:
+      postgres:
+        condition: service_healthy
+      auth:
+        condition: service_healthy
+    environment:
+      DATABASE_URL_TEMPLATE: postgresql+psycopg://ratemon:ratemon@postgres:5432/{db}
+      AUTH_URL: http://auth:8001
+      SERVICE_TOKEN: ${SERVICE_TOKEN:-ratemon-service-token}
+      SEED_ON_STARTUP: "true"
+      STUB_UNAVAILABLE: ${STUB_UNAVAILABLE:-}
+    ports:
+      - "8000:8000"
+
+volumes:
+  pgdata:

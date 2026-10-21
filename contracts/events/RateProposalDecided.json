@@ -1,0 +1,24 @@
+{
+  "topic": "ratepolicy.proposals",
+  "key": "proposal_id",
+  "producer": "rate-policy-service",
+  "consumers": [
+    "monitoring-service"
+  ],
+  "description": "КУАП принял решение по предложению (С6)",
+  "example": {
+    "event_id": "0f8d7c2e-5a1b-4c3d-9e8f-1a2b3c4d5e6f",
+    "event_type": "RateProposalDecided",
+    "event_version": 1,
+    "occurred_at": "2026-09-01T09:15:00+03:00",
+    "producer": "rate-policy-service",
+    "payload": {
+      "proposal_id": "a41f...",
+      "product_id": "3b2c...",
+      "author_id": "51d0...",
+      "reviewer_id": "c7e2...",
+      "decision": "APPROVE",
+      "comment": "Утвердить с 01.10.2026"
+    }
+  }
+}

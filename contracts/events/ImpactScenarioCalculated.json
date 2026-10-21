@@ -1,0 +1,26 @@
+{
+  "topic": "analysis.scenarios",
+  "key": "scenario_id",
+  "producer": "impact-analysis-service",
+  "consumers": [
+    "rate-policy-service",
+    "monitoring-service"
+  ],
+  "description": "Завершен расчет сценария анализа (С4, С8)",
+  "example": {
+    "event_id": "0f8d7c2e-5a1b-4c3d-9e8f-1a2b3c4d5e6f",
+    "event_type": "ImpactScenarioCalculated",
+    "event_version": 1,
+    "occurred_at": "2026-09-01T09:15:00+03:00",
+    "producer": "impact-analysis-service",
+    "payload": {
+      "scenario_id": "e9a7...",
+      "scenario_type": "FORECAST",
+      "proposal_id": "a41f...",
+      "author_id": "51d0...",
+      "horizon_months": 12,
+      "nii_delta": "3412500.00",
+      "nim_delta": "0.1550"
+    }
+  }
+}

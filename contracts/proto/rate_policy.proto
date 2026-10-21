@@ -1,0 +1,85 @@
+syntax = "proto3";
+package ratemon.ratepolicy.v1;
+
+import "common.proto";
+
+enum ProductType { PRODUCT_TYPE_UNSPECIFIED = 0; DEPOSIT = 1; LOAN = 2; }
+enum ProposalStatus { PROPOSAL_STATUS_UNSPECIFIED = 0; DRAFT = 1; SUBMITTED = 2; APPROVED = 3; REJECTED = 4; }
+enum DecisionType { DECISION_TYPE_UNSPECIFIED = 0; APPROVE = 1; REJECT = 2; }
+
+message Product {
+  string id = 1;
+  string code = 2;
+  string name = 3;
+  ProductType product_type = 4;
+  string client_segment = 5;
+  string currency = 6;
+  int32 term_months = 7;
+  string benchmark_code = 8;
+  bool is_active = 9;
+}
+
+message RateVersion {
+  string id = 1;
+  string product_id = 2;
+  string rate = 3;
+  string effective_from = 4;
+  string effective_to = 5;
+  string proposal_id = 6;
+}
+
+message ProductRate {
+  string product_id = 1;
+  ProductType product_type = 2;
+  string benchmark_code = 3;
+  string rate = 4;
+  string effective_from = 5;
+}
+
+message Proposal {
+  string id = 1;
+  string product_id = 2;
+  string author_id = 3;
+  string current_rate = 4;
+  string proposed_rate = 5;
+  string effective_from = 6;
+  string justification = 7;
+  ProposalStatus status = 8;
+  string benchmark_value = 9;
+  string impact_scenario_id = 10;
+}
+
+message GetProductRequest { string id = 1; }
+message ListProductsRequest { ProductType product_type = 1; string currency = 2; bool only_active = 3; repeated string ids = 4; string search = 5; ratemon.common.v1.Sort sort = 6; }
+message ListProductsResponse { repeated Product products = 1; }
+message GetCurrentRatesRequest { repeated string product_ids = 1; string on_date = 2; }
+message GetCurrentRatesResponse { repeated ProductRate rates = 1; }
+message GetRateHistoryRequest { string product_id = 1; string date_from = 2; string date_to = 3; }
+message GetRateHistoryResponse { repeated RateVersion versions = 1; }
+message CreateProposalRequest { ratemon.common.v1.Actor actor = 1; string product_id = 2; string proposed_rate = 3; string effective_from = 4; string justification = 5; }
+message ReviseProposalRequest { ratemon.common.v1.Actor actor = 1; string proposal_id = 2; string proposed_rate = 3; string effective_from = 4; string justification = 5; }
+message SubmitProposalRequest { ratemon.common.v1.Actor actor = 1; string proposal_id = 2; }
+message DecideProposalRequest { ratemon.common.v1.Actor actor = 1; string proposal_id = 2; DecisionType decision = 3; string comment = 4; }
+message GetProposalRequest { string id = 1; }
+message ListProposalsRequest {
+  ProposalStatus status = 1; string product_id = 2; string author_id = 3; ProductType product_type = 4;
+  string direction = 5; string created_from = 6; string created_to = 7; string effective_from = 8;
+  string effective_to = 9; ratemon.common.v1.Sort sort = 10;
+}
+message StatusCount { string status = 1; int32 count = 2; }
+message ProposalStatistics { int32 total = 1; repeated StatusCount by_status = 2; string approval_rate = 3; string avg_approved_rate_change = 4; string expected_nii_delta = 5; }
+message ListProposalsResponse { repeated Proposal proposals = 1; }
+
+service RatePolicyService {
+  rpc GetProduct(GetProductRequest) returns (Product);
+  rpc ListProducts(ListProductsRequest) returns (ListProductsResponse);
+  rpc GetCurrentRates(GetCurrentRatesRequest) returns (GetCurrentRatesResponse);
+  rpc GetRateHistory(GetRateHistoryRequest) returns (GetRateHistoryResponse);
+  rpc CreateProposal(CreateProposalRequest) returns (Proposal);
+  rpc ReviseProposal(ReviseProposalRequest) returns (Proposal);
+  rpc SubmitProposal(SubmitProposalRequest) returns (Proposal);
+  rpc DecideProposal(DecideProposalRequest) returns (Proposal);
+  rpc GetProposal(GetProposalRequest) returns (Proposal);
+  rpc ListProposals(ListProposalsRequest) returns (ListProposalsResponse);
+  rpc GetProposalStatistics(ListProposalsRequest) returns (ProposalStatistics);
+}

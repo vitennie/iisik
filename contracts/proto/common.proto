@@ -1,0 +1,16 @@
+syntax = "proto3";
+package ratemon.common.v1;
+
+message Empty {}
+
+message Actor {
+  string user_id = 1;
+  string role = 2;
+  string full_name = 3;
+  string session_id = 4;
+}
+
+message Sort {
+  string field = 1;
+  bool descending = 2;
+}

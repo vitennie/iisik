@@ -1,0 +1,25 @@
+{
+  "topic": "finance.period-metrics",
+  "key": "period_id",
+  "producer": "financial-metrics-service",
+  "consumers": [
+    "monitoring-service"
+  ],
+  "description": "Рассчитаны показатели банка за закрытый период (С2)",
+  "example": {
+    "event_id": "0f8d7c2e-5a1b-4c3d-9e8f-1a2b3c4d5e6f",
+    "event_type": "PeriodMetricsCalculated",
+    "event_version": 1,
+    "occurred_at": "2026-09-01T09:15:00+03:00",
+    "producer": "financial-metrics-service",
+    "payload": {
+      "period_id": "7c1e...",
+      "label": "2026-08",
+      "interest_income": "26750000.00",
+      "interest_expense": "16920000.00",
+      "net_interest_income": "9830000.00",
+      "nim": "5.3220",
+      "spread": "4.4100"
+    }
+  }
+}

@@ -1,0 +1,22 @@
+{
+  "topic": "market.indicator-values",
+  "key": "indicator_code",
+  "producer": "market-data-service",
+  "consumers": [
+    "monitoring-service"
+  ],
+  "description": "Загружено новое значение рыночного индикатора (С1)",
+  "example": {
+    "event_id": "0f8d7c2e-5a1b-4c3d-9e8f-1a2b3c4d5e6f",
+    "event_type": "IndicatorValueRecorded",
+    "event_version": 1,
+    "occurred_at": "2026-09-01T09:15:00+03:00",
+    "producer": "market-data-service",
+    "payload": {
+      "indicator_code": "REFINANCING_RATE",
+      "value_date": "2026-09-01",
+      "value": "9.0000",
+      "previous_value": "9.2500"
+    }
+  }
+}
