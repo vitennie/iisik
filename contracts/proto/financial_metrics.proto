@@ -18,6 +18,8 @@ message ProductPeriodFact {
   string interest_amount = 4;
   string avg_rate = 5;
   string new_volume = 6;
+  string id = 7;
+  string period_id = 8;
 }
 
 message BankPeriodMetrics {
@@ -29,12 +31,13 @@ message BankPeriodMetrics {
   string avg_interest_bearing_liabilities = 6;
   string nim = 7;
   string spread = 8;
+  string calculated_at = 9;
 }
 
 message GetPeriodRequest { string id = 1; }
 message ListPeriodsRequest {}
 message ListPeriodsResponse { repeated ReportingPeriod periods = 1; }
-message GetPeriodFactsRequest { string period_id = 1; repeated string product_ids = 2; string product_type = 3; ratemon.common.v1.Sort sort = 4; }
+message GetPeriodFactsRequest { string period_id = 1; repeated string product_ids = 2; string product_type = 3; ratemon.common.v1.Sort sort = 4; bool filter_product_ids = 5; }
 message GetPeriodFactsResponse { repeated ProductPeriodFact facts = 1; }
 message GetBankMetricsRequest { string period_id = 1; }
 message LoadPeriodFactsRequest {
@@ -58,4 +61,5 @@ service FinancialMetricsService {
   rpc ClosePeriod(ClosePeriodRequest) returns (ReportingPeriod);
   rpc GetPortfolioSummary(GetPeriodRequest) returns (PortfolioSummary);
   rpc GetMetricsTrend(MetricsTrendRequest) returns (MetricsTrendResponse);
+  rpc GetLatestClosedPeriod(ratemon.common.v1.Empty) returns (ReportingPeriod);
 }

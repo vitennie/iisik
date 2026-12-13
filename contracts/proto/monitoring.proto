@@ -13,6 +13,8 @@ message Alert {
   string id = 1; string rule_id = 2; string product_id = 3; string detected_value = 4;
   string threshold = 5; string severity = 6; string message = 7; string status = 8;
   string detected_at = 9;
+  string acknowledged_by = 10;
+  string acknowledged_at = 11;
 }
 message Notification {
   string id = 1; string recipient_id = 2; string alert_id = 3; string event_type = 4;
@@ -28,6 +30,7 @@ message StatusCount { string status = 1; int32 count = 2; }
 message AlertStatistics { int32 total = 1; repeated StatusCount by_status = 2; repeated StatusCount by_severity = 3; int32 open_critical = 4; }
 message ListAlertsResponse { repeated Alert alerts = 1; }
 message AcknowledgeAlertRequest { ratemon.common.v1.Actor actor = 1; string alert_id = 2; }
+message GetAlertRequest { string alert_id = 1; }
 message ListNotificationsRequest { string recipient_id = 1; bool unread_only = 2; }
 message ListNotificationsResponse { repeated Notification notifications = 1; }
 message MarkReadRequest { ratemon.common.v1.Actor actor = 1; string notification_id = 2; }
@@ -41,4 +44,6 @@ service MonitoringService {
   rpc AcknowledgeAlert(AcknowledgeAlertRequest) returns (Alert);
   rpc ListNotifications(ListNotificationsRequest) returns (ListNotificationsResponse);
   rpc MarkNotificationRead(MarkReadRequest) returns (Notification);
+  rpc GetRule(GetRuleStatusRequest) returns (Rule);
+  rpc GetAlert(GetAlertRequest) returns (Alert);
 }

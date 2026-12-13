@@ -6,7 +6,7 @@ from typing import Optional, Sequence
 from app.clients.dto import (DecisionDTO, ProductDTO, ProductFilterDTO, ProductRateDTO,
                              ProductRateOverviewDTO, ProposalDTO, ProposalFilterDTO, ProposalStatsDTO,
                              RateVersionDTO, SortDTO, StatusCountDTO)
-from app.clients.events import EventPublisher
+from app.clients.events import EventPublisher, publish_on_commit
 from app.clients.interfaces import ImpactAnalysisClient, MarketDataClient
 from app.services.rate_policy.models import Product, ProposalDecision, RateChangeProposal, RateVersion
 from app.services.rate_policy.repository import RatePolicyRepository
@@ -72,7 +72,8 @@ class RatePolicyService:
         self.events = events
 
     def list_products(self, flt: ProductFilterDTO = ProductFilterDTO(), sort: Optional[SortDTO] = None,
-                      on_date: Optional[date] = None) -> list[ProductDTO]:
+                      on_date: Optional[date] = None,
+                      ids: Optional[Sequence[uuid.UUID]] = None) -> list[ProductDTO]:
         field = ProductSortField(sort.field) if sort else None
         desc = bool(sort and sort.direction == SortDirection.DESC)
         order_by = None
@@ -84,7 +85,7 @@ class RatePolicyService:
             items = [product_dto(p) for p in RatePolicyRepository(s).list_products(
                 product_type=flt.product_type.value if flt.product_type else None,
                 client_segment=flt.client_segment.value if flt.client_segment else None,
-                currency=flt.currency, active_only=flt.active_only, search=flt.search, order_by=order_by)]
+                currency=flt.currency, active_only=flt.active_only, search=flt.search, order_by=order_by, ids=ids)]
         if field in (ProductSortField.CURRENT_RATE, ProductSortField.SPREAD):
             overview = {o.product.id: o for o in self._overview(items, on_date or date.today())}
             attr = "current_rate" if field == ProductSortField.CURRENT_RATE else "spread"
@@ -212,8 +213,8 @@ class RatePolicyService:
             return [decision_dto(d) for d in RatePolicyRepository(s).list_decisions(proposal_id)]
 
     @staticmethod
-    def _proposal(repo: RatePolicyRepository, proposal_id: uuid.UUID) -> RateChangeProposal:
-        p = repo.get_proposal(proposal_id)
+    def _proposal(repo: RatePolicyRepository, proposal_id: uuid.UUID, *, for_update: bool = False) -> RateChangeProposal:
+        p = repo.get_proposal(proposal_id, for_update=for_update)
         if p is None:
             raise NotFoundError("Предложение об изменении ставки", proposal_id)
         return p
@@ -271,7 +272,7 @@ class RatePolicyService:
                         effective_from: Optional[date] = None, justification: Optional[str] = None) -> ProposalDTO:
         with self.db.session() as s:
             repo = RatePolicyRepository(s)
-            p = self._proposal(repo, proposal_id)
+            p = self._proposal(repo, proposal_id, for_update=True)
             if p.author_id != actor.user_id and not actor.is_system:
                 raise ForbiddenError("Изменять предложение может только его автор")
             if p.status not in (ProposalStatus.DRAFT.value, ProposalStatus.REJECTED.value):
@@ -310,7 +311,9 @@ class RatePolicyService:
             raise PreconditionError("Анализ влияния неактуален: выполните расчет сценария заново")
         with self.db.session() as s:
             repo = RatePolicyRepository(s)
-            p = self._proposal(repo, proposal_id)
+            p = self._proposal(repo, proposal_id, for_update=True)
+            if p.status != ProposalStatus.DRAFT.value or p.impact_scenario_id != scenario_id:
+                raise PreconditionError("Предложение изменилось во время проверки анализа")
             p.status, p.submitted_at = ProposalStatus.SUBMITTED.value, datetime.now(timezone.utc)
             product = repo.get_product(p.product_id)
             result = proposal_dto(p)
@@ -318,7 +321,7 @@ class RatePolicyService:
                        "author_id": p.author_id, "current_rate": p.current_rate,
                        "proposed_rate": p.proposed_rate, "effective_from": p.effective_from,
                        "impact_scenario_id": p.impact_scenario_id}
-        self.events.publish("RateProposalSubmitted", proposal_id, PRODUCER, payload)
+            publish_on_commit(self.events, s, "RateProposalSubmitted", proposal_id, PRODUCER, payload)
         return result
 
     def decide_proposal(self, actor: Actor, proposal_id: uuid.UUID, decision: DecisionType,
@@ -345,7 +348,9 @@ class RatePolicyService:
         now = datetime.now(timezone.utc)
         with self.db.session() as s:
             repo = RatePolicyRepository(s)
-            p = self._proposal(repo, proposal_id)
+            p = self._proposal(repo, proposal_id, for_update=True)
+            if p.status != ProposalStatus.SUBMITTED.value or p.impact_scenario_id != scenario_id:
+                raise PreconditionError("Предложение изменилось во время принятия решения")
             product = repo.get_product(p.product_id)
             repo.add(ProposalDecision(proposal_id=p.id, reviewer_id=actor.user_id, decision=decision.value,
                                       comment=comment, decided_at=now))
@@ -372,21 +377,24 @@ class RatePolicyService:
                        "product_type": product.product_type, "benchmark_code": product.benchmark_code,
                        "old_rate": old_rate, "new_rate": p.proposed_rate, "effective_from": p.effective_from,
                        "proposal_id": p.id}
-        self.events.publish("RateProposalDecided", proposal_id, PRODUCER, decided)
-        if decision == DecisionType.APPROVE:
-            self.events.publish("ProductRateChanged", result.product_id, PRODUCER, changed)
+            publish_on_commit(self.events, s, "RateProposalDecided", proposal_id, PRODUCER, decided)
+            if decision == DecisionType.APPROVE:
+                publish_on_commit(self.events, s, "ProductRateChanged", result.product_id, PRODUCER, changed)
         return result
 
     def handle_impact_scenario_calculated(self, scenario_id: uuid.UUID, proposal_id: Optional[uuid.UUID],
-                                          nii_delta: Optional[Decimal], nim_delta: Optional[Decimal]) -> None:
+                                          nii_delta: Optional[Decimal], nim_delta: Optional[Decimal], *,
+                                          proposal_terms: Optional[tuple[Decimal, date]] = None) -> None:
         if proposal_id is None:
             return
         with self.db.session() as s:
-            p = RatePolicyRepository(s).get_proposal(proposal_id)
+            p = RatePolicyRepository(s).get_proposal(proposal_id, for_update=True)
             if p is None or p.status not in (ProposalStatus.DRAFT.value, ProposalStatus.APPROVED.value,
                                              ProposalStatus.REJECTED.value, ProposalStatus.SUBMITTED.value):
                 return
             if p.status != ProposalStatus.DRAFT.value and p.impact_scenario_id is not None:
+                return
+            if proposal_terms is not None and (p.proposed_rate, p.effective_from) != proposal_terms:
                 return
             p.impact_scenario_id = scenario_id
             p.impact_nii_delta = nii_delta.quantize(Decimal("0.01")) if nii_delta is not None else None
@@ -394,7 +402,10 @@ class RatePolicyService:
 
     def on_impact_scenario_calculated(self, event) -> None:
         pl = event.payload
+        proposal_terms = None
+        if "proposal_rate" in pl and "proposal_effective_from" in pl:
+            proposal_terms = (Decimal(pl["proposal_rate"]), date.fromisoformat(pl["proposal_effective_from"]))
         self.handle_impact_scenario_calculated(
             uuid.UUID(pl["scenario_id"]), uuid.UUID(pl["proposal_id"]) if pl.get("proposal_id") else None,
             Decimal(pl["nii_delta"]) if pl.get("nii_delta") else None,
-            Decimal(pl["nim_delta"]) if pl.get("nim_delta") else None)
+            Decimal(pl["nim_delta"]) if pl.get("nim_delta") else None, proposal_terms=proposal_terms)

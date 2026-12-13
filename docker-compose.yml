@@ -52,21 +52,137 @@ services:
       timeout: 3s
       retries: 30
 
-  app:
-    build: .
+  kafka:
+    image: apache/kafka:3.9.0
+    environment:
+      KAFKA_NODE_ID: 1
+      KAFKA_PROCESS_ROLES: broker,controller
+      KAFKA_LISTENERS: PLAINTEXT://:9092,CONTROLLER://:9093
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kafka:9092
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: CONTROLLER:PLAINTEXT,PLAINTEXT:PLAINTEXT
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@kafka:9093
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
+      KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: 0
+      KAFKA_LOG_DIRS: /var/lib/kafka/data
+      KAFKA_AUTO_CREATE_TOPICS_ENABLE: "false"
+    volumes:
+      - kafkadata:/var/lib/kafka/data
+    healthcheck:
+      test: ["CMD-SHELL", "/opt/kafka/bin/kafka-topics.sh --bootstrap-server localhost:9092 --list"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+
+  kafka_init:
+    image: apache/kafka:3.9.0
     depends_on:
-      postgres:
+      kafka:
         condition: service_healthy
+    entrypoint: ["/bin/sh", "-ec"]
+    command:
+      - |
+        for topic in market.indicator-values finance.period-metrics ratepolicy.proposals ratepolicy.rates analysis.scenarios
+        do
+          for name in "$$topic" "$$topic.dlq"
+          do
+            /opt/kafka/bin/kafka-topics.sh --bootstrap-server kafka:9092 --create --if-not-exists --topic "$$name" --partitions 1 --replication-factor 1
+          done
+        done
+
+  seed:
+    build: .
+    command: ["python", "-m", "app.worker", "seed"]
+    depends_on:
       auth:
         condition: service_healthy
-    environment:
+    environment: &backend_env
       DATABASE_URL_TEMPLATE: postgresql+psycopg://ratemon:ratemon@postgres:5432/{db}
       AUTH_URL: http://auth:8001
       SERVICE_TOKEN: ${SERVICE_TOKEN:-ratemon-service-token}
-      SEED_ON_STARTUP: "true"
-      STUB_UNAVAILABLE: ${STUB_UNAVAILABLE:-}
+      REDIS_URL: redis://redis:6379/0
+      KAFKA_BOOTSTRAP: kafka:9092
+      GRPC_TIMEOUT: ${GRPC_TIMEOUT:-5}
+
+  market_data:
+    build: .
+    command: ["python", "-m", "app.worker", "market_data"]
+    environment: *backend_env
+    depends_on: &worker_deps
+      seed:
+        condition: service_completed_successfully
+      kafka_init:
+        condition: service_completed_successfully
+    healthcheck: &grpc_health
+      test: ["CMD", "python", "scripts/check_grpc.py"]
+      interval: 5s
+      timeout: 4s
+      retries: 20
+    restart: on-failure
+    stop_grace_period: 30s
+
+  rate_policy:
+    build: .
+    command: ["python", "-m", "app.worker", "rate_policy"]
+    environment: *backend_env
+    depends_on: *worker_deps
+    healthcheck: *grpc_health
+    restart: on-failure
+    stop_grace_period: 30s
+
+  financial_metrics:
+    build: .
+    command: ["python", "-m", "app.worker", "financial_metrics"]
+    environment: *backend_env
+    depends_on: *worker_deps
+    healthcheck: *grpc_health
+    restart: on-failure
+    stop_grace_period: 30s
+
+  impact_analysis:
+    build: .
+    command: ["python", "-m", "app.worker", "impact_analysis"]
+    environment: *backend_env
+    depends_on: *worker_deps
+    healthcheck: *grpc_health
+    restart: on-failure
+    stop_grace_period: 30s
+
+  monitoring:
+    build: .
+    command: ["python", "-m", "app.worker", "monitoring"]
+    environment: *backend_env
+    depends_on: *worker_deps
+    healthcheck: *grpc_health
+    restart: on-failure
+    stop_grace_period: 30s
+
+  app:
+    build: .
+    depends_on:
+      market_data:
+        condition: service_healthy
+      rate_policy:
+        condition: service_healthy
+      financial_metrics:
+        condition: service_healthy
+      impact_analysis:
+        condition: service_healthy
+      monitoring:
+        condition: service_healthy
+      auth:
+        condition: service_healthy
+    environment: *backend_env
     ports:
       - "8000:8000"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health')"]
+      interval: 5s
+      timeout: 4s
+      retries: 20
 
 volumes:
   pgdata:
+  kafkadata:

@@ -1,5 +1,4 @@
 import logging
-import os
 import time
 from dataclasses import dataclass
 
@@ -55,7 +54,7 @@ class GatewayClients:
 
 
 class Container:
-    def __init__(self, settings: Settings, auth_http: Optional[httpx.Client] = None):
+    def __init__(self, settings: Settings, auth_http: Optional[httpx.Client] = None, network: bool = False):
         self.settings = settings
         self.unavailable: set[str] = set()
         self.dbs = {name: ServiceDatabase(SERVICE_DATABASES[name], settings.database_url(name),
@@ -66,13 +65,22 @@ class Container:
         self.auth_client = AuthServiceClient(http, settings.service_token)
         self.users_client: UserServiceClient = self.auth_client
 
-        self.market_client = MarketDataStub(lambda: self._service("market_data"))
-        self.rate_policy_client = RatePolicyStub(lambda: self._service("rate_policy"))
-        self.finance_client = FinancialMetricsStub(lambda: self._service("financial_metrics"))
-        self.analysis_client = ImpactAnalysisStub(lambda: self._service("impact_analysis"))
-        self.monitoring_client = MonitoringStub(lambda: self._service("monitoring"))
-
-        self.events = InMemoryEventBus()
+        if network:
+            from app.clients.network import client
+            from app.clients.kafka_bus import KafkaEventBus
+            self.market_client = client("market_data", service_token=settings.service_token)
+            self.rate_policy_client = client("rate_policy", service_token=settings.service_token)
+            self.finance_client = client("financial_metrics", service_token=settings.service_token)
+            self.analysis_client = client("impact_analysis", service_token=settings.service_token)
+            self.monitoring_client = client("monitoring", service_token=settings.service_token)
+            self.events = KafkaEventBus(self.dbs)
+        else:
+            self.market_client = MarketDataStub(lambda: self._service("market_data"))
+            self.rate_policy_client = RatePolicyStub(lambda: self._service("rate_policy"))
+            self.finance_client = FinancialMetricsStub(lambda: self._service("financial_metrics"))
+            self.analysis_client = ImpactAnalysisStub(lambda: self._service("impact_analysis"))
+            self.monitoring_client = MonitoringStub(lambda: self._service("monitoring"))
+            self.events = InMemoryEventBus()
 
         self.services = {
             "market_data": MarketDataService(self.dbs["market_data"], self.events),
@@ -106,11 +114,14 @@ class Container:
                               rate_policy=self.rate_policy_client, finance=self.finance_client,
                               analysis=self.analysis_client, monitoring=self.monitoring_client)
 
-    def init_schemas(self, retries: int = 30, delay: float = 2.0) -> None:
+    def init_schemas(self, retries: int = 30, delay: float = 2.0, *, event_tables: bool = False) -> None:
         for name, db in self.dbs.items():
             for attempt in range(1, retries + 1):
                 try:
                     db.create_schema()
+                    if event_tables:
+                        from app.clients.event_store import EventStoreBase
+                        EventStoreBase.metadata.create_all(db.engine)
                     log.info("Схема БД %s готова", db.name)
                     break
                 except OperationalError:
@@ -136,9 +147,3 @@ class Container:
         for sc in analysis_seed.seed(s["impact_analysis"]):
             s["rate_policy"].handle_impact_scenario_calculated(sc.id, sc.proposal_id, sc.nii_delta, sc.nim_delta)
         monitoring_seed.seed(s["monitoring"], self.market_client, self.finance_client)
-
-    def apply_unavailable_from_env(self) -> None:
-        raw = os.getenv("STUB_UNAVAILABLE", "")
-        self.unavailable = {x.strip() for x in raw.split(",") if x.strip() in self.services}
-        if self.unavailable:
-            log.warning("Заглушки имитируют недоступность сервисов: %s", ", ".join(sorted(self.unavailable)))

@@ -10,3 +10,8 @@ PyJWT==2.10.1
 redis==5.2.1
 pytest==8.3.4
 fakeredis==2.26.2
+grpcio==1.70.0
+grpcio-tools==1.70.0
+grpcio-health-checking==1.70.0
+protobuf==5.29.3
+kafka-python==2.2.15

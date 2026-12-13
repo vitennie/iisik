@@ -1,4 +1,5 @@
 import logging
+from uuid import uuid4
 from contextlib import asynccontextmanager
 from typing import Callable, Optional
 
@@ -9,18 +10,13 @@ from strawberry.fastapi import GraphQLRouter
 from app.bootstrap import Container
 from app.config import load_settings
 from app.gateway.schema import schema
+from app.shared.tracing import operation_id
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
 
 
 def default_container() -> Container:
-    settings = load_settings()
-    container = Container(settings)
-    container.init_schemas()
-    if settings.seed_on_startup:
-        container.seed()
-    container.apply_unavailable_from_env()
-    return container
+    return Container(load_settings(), network=True)
 
 
 async def get_context(request: Request) -> dict:
@@ -36,13 +32,26 @@ def create_app(container_factory: Optional[Callable[[], Container]] = None) -> F
     app = FastAPI(title="Мониторинг процентной политики банка – GraphQL API", lifespan=lifespan)
     app.include_router(GraphQLRouter(schema, context_getter=get_context), prefix="/graphql")
 
+    @app.middleware("http")
+    async def trace_request(request: Request, call_next):
+        request_id = uuid4().hex
+        token = operation_id.set(request_id)
+        try:
+            response = await call_next(request)
+            response.headers["X-Request-ID"] = request_id
+            return response
+        finally:
+            operation_id.reset(token)
+
     @app.get("/", include_in_schema=False)
     def root():
         return RedirectResponse("/graphql")
 
     @app.get("/events")
     def events(request: Request, limit: int = 20):
-        return list(request.app.state.container.events.journal)[:limit]
+        events = request.app.state.container.events
+        limit = max(0, min(limit, 200))
+        return events.recent(limit) if hasattr(events, "recent") else list(events.journal)[:limit]
 
     @app.get("/health")
     def health(request: Request):

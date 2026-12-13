@@ -12,6 +12,7 @@ from app.clients.interfaces import AuthClient, UserServiceClient
 from app.shared.enums import UserRole
 from app.shared.errors import (ForbiddenError, NotFoundError, PreconditionError, ServiceUnavailableError,
                                TooManyRequestsError, UnauthenticatedError, ValidationError)
+from app.shared.tracing import operation_id
 
 log = logging.getLogger("ratemon.auth-client")
 SERVICE = "auth-service"
@@ -69,8 +70,9 @@ class AuthServiceClient(AuthClient, UserServiceClient):
         try:
             resp = self.http.request(method, url, headers=headers, **kwargs)
         except httpx.HTTPError as exc:
-            log.error("auth-service недоступен: %s", exc)
+            log.warning("auth-service %s %s failed request_id=%s: %s", method, url, operation_id.get(), exc)
             raise ServiceUnavailableError(SERVICE, "нет соединения") from exc
+        log.info("auth-service %s %s status=%s request_id=%s", method, url, resp.status_code, operation_id.get())
         if resp.status_code >= 400:
             raise _error(resp)
         return resp

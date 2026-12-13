@@ -47,28 +47,41 @@ message Proposal {
   ProposalStatus status = 8;
   string benchmark_value = 9;
   string impact_scenario_id = 10;
+  string impact_nii_delta = 11;
+  string impact_nim_delta = 12;
+  string created_at = 13;
+  string submitted_at = 14;
+  string decided_at = 15;
 }
 
 message GetProductRequest { string id = 1; }
-message ListProductsRequest { ProductType product_type = 1; string currency = 2; bool only_active = 3; repeated string ids = 4; string search = 5; ratemon.common.v1.Sort sort = 6; }
+message ListProductsRequest { ProductType product_type = 1; string currency = 2; bool only_active = 3; repeated string ids = 4; string search = 5; ratemon.common.v1.Sort sort = 6; string client_segment = 7; string on_date = 8; bool filter_product_ids = 9; }
 message ListProductsResponse { repeated Product products = 1; }
 message GetCurrentRatesRequest { repeated string product_ids = 1; string on_date = 2; }
 message GetCurrentRatesResponse { repeated ProductRate rates = 1; }
 message GetRateHistoryRequest { string product_id = 1; string date_from = 2; string date_to = 3; }
 message GetRateHistoryResponse { repeated RateVersion versions = 1; }
 message CreateProposalRequest { ratemon.common.v1.Actor actor = 1; string product_id = 2; string proposed_rate = 3; string effective_from = 4; string justification = 5; }
-message ReviseProposalRequest { ratemon.common.v1.Actor actor = 1; string proposal_id = 2; string proposed_rate = 3; string effective_from = 4; string justification = 5; }
+message ReviseProposalRequest { ratemon.common.v1.Actor actor = 1; string proposal_id = 2; string proposed_rate = 3; string effective_from = 4; optional string justification = 5; }
 message SubmitProposalRequest { ratemon.common.v1.Actor actor = 1; string proposal_id = 2; }
-message DecideProposalRequest { ratemon.common.v1.Actor actor = 1; string proposal_id = 2; DecisionType decision = 3; string comment = 4; }
-message GetProposalRequest { string id = 1; }
+message DecideProposalRequest { ratemon.common.v1.Actor actor = 1; string proposal_id = 2; DecisionType decision = 3; optional string comment = 4; }
+message GetProposalRequest { string id = 1; ratemon.common.v1.Actor viewer = 2; }
 message ListProposalsRequest {
   ProposalStatus status = 1; string product_id = 2; string author_id = 3; ProductType product_type = 4;
   string direction = 5; string created_from = 6; string created_to = 7; string effective_from = 8;
-  string effective_to = 9; ratemon.common.v1.Sort sort = 10;
+  string effective_to = 9; ratemon.common.v1.Sort sort = 10; ratemon.common.v1.Actor viewer = 11;
 }
 message StatusCount { string status = 1; int32 count = 2; }
 message ProposalStatistics { int32 total = 1; repeated StatusCount by_status = 2; string approval_rate = 3; string avg_approved_rate_change = 4; string expected_nii_delta = 5; }
 message ListProposalsResponse { repeated Proposal proposals = 1; }
+message GetProductsByIdsRequest { repeated string ids = 1; }
+message ProductOnDateRequest { string product_id = 1; string on_date = 2; }
+message GetSpreadResponse { string spread = 1; }
+message GetRateOverviewRequest { string on_date = 1; }
+message ProductRateOverview { Product product = 1; string current_rate = 2; string benchmark_value = 3; string spread = 4; }
+message GetRateOverviewResponse { repeated ProductRateOverview items = 1; }
+message Decision { string id = 1; string proposal_id = 2; string reviewer_id = 3; DecisionType decision = 4; optional string comment = 5; string decided_at = 6; }
+message ListDecisionsResponse { repeated Decision decisions = 1; }
 
 service RatePolicyService {
   rpc GetProduct(GetProductRequest) returns (Product);
@@ -82,4 +95,9 @@ service RatePolicyService {
   rpc GetProposal(GetProposalRequest) returns (Proposal);
   rpc ListProposals(ListProposalsRequest) returns (ListProposalsResponse);
   rpc GetProposalStatistics(ListProposalsRequest) returns (ProposalStatistics);
+  rpc GetProductsByIds(GetProductsByIdsRequest) returns (ListProductsResponse);
+  rpc GetCurrentRate(ProductOnDateRequest) returns (RateVersion);
+  rpc GetSpreadToBenchmark(ProductOnDateRequest) returns (GetSpreadResponse);
+  rpc GetRateOverview(GetRateOverviewRequest) returns (GetRateOverviewResponse);
+  rpc ListDecisions(GetProposalRequest) returns (ListDecisionsResponse);
 }

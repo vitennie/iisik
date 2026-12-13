@@ -46,6 +46,15 @@ class EventPublisher(Protocol):
 Handler = Callable[[Event], None]
 
 
+def publish_on_commit(publisher, session, event_type, key, producer, payload):
+    """Persist Kafka events in the transaction and dispatch local events after commit."""
+    args = (event_type, key, producer, payload)
+    if hasattr(publisher, "stage"):
+        publisher.stage(session, *args)
+    else:
+        session.info.setdefault("after_commit", []).append((publisher.publish, args))
+
+
 class InMemoryEventBus(EventPublisher):
     def __init__(self, history: int = 200):
         self._handlers: dict[str, list[tuple[str, Handler]]] = {}

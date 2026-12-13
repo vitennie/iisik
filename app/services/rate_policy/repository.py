@@ -53,8 +53,8 @@ class RatePolicyRepository:
             q = q.where(or_(RateVersion.effective_to.is_(None), RateVersion.effective_to >= date_from))
         return list(self.s.scalars(q.order_by(RateVersion.effective_from)))
 
-    def get_proposal(self, proposal_id: uuid.UUID) -> Optional[RateChangeProposal]:
-        return self.s.get(RateChangeProposal, proposal_id)
+    def get_proposal(self, proposal_id: uuid.UUID, *, for_update: bool = False) -> Optional[RateChangeProposal]:
+        return self.s.get(RateChangeProposal, proposal_id, with_for_update=for_update)
 
     def list_proposals(self, status: Optional[str] = None, product_id: Optional[uuid.UUID] = None,
                        author_id: Optional[uuid.UUID] = None, product_type: Optional[str] = None,

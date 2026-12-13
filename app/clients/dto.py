@@ -271,6 +271,7 @@ class ScenarioDTO:
     calculated_at: Optional[datetime]
     nii_delta: Optional[Decimal] = None
     nim_delta: Optional[Decimal] = None
+    results: list[ScenarioResultDTO] = field(default_factory=list, compare=False)
 
 
 @dataclass(frozen=True)

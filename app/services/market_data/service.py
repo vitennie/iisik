@@ -3,9 +3,9 @@ from decimal import Decimal
 from typing import Optional
 
 from app.clients.dto import IndicatorStatsDTO, IndicatorValueDTO, MarketIndicatorDTO
-from app.clients.events import EventPublisher
+from app.clients.events import EventPublisher, publish_on_commit
 from app.services.market_data.models import IndicatorValue, MarketIndicator
-from app.services.market_data.repository import MarketDataRepository
+from app.services.market_data.repository import MarketDataRepository, advance_cache_revision
 from app.shared.db import ServiceDatabase
 from app.shared.enums import UserRole
 from app.shared.errors import NotFoundError, PreconditionError, ValidationError
@@ -35,8 +35,8 @@ class MarketDataService:
         self.db = db
         self.events = events
 
-    def _indicator(self, repo: MarketDataRepository, code: str) -> MarketIndicator:
-        ind = repo.get_indicator_by_code(code)
+    def _indicator(self, repo: MarketDataRepository, code: str, *, for_update: bool = False) -> MarketIndicator:
+        ind = repo.get_indicator_by_code(code, for_update=for_update)
         if ind is None:
             raise NotFoundError("Рыночный индикатор", code)
         return ind
@@ -87,7 +87,7 @@ class MarketDataService:
             raise ValidationError("Нельзя загрузить значение на будущую дату", field="date")
         with self.db.session() as s:
             repo = MarketDataRepository(s)
-            ind = self._indicator(repo, code)
+            ind = self._indicator(repo, code, for_update=True)
             if repo.value_on(ind.id, value_date) is not None:
                 raise PreconditionError(f"Значение индикатора {code} на {value_date} уже загружено")
             previous = repo.latest_value(ind.id, value_date)
@@ -97,7 +97,8 @@ class MarketDataService:
             s.flush()
             result = value_dto(code, row)
             prev_value = previous.value if previous else None
-        self.events.publish("IndicatorValueRecorded", code, "market-data-service",
-                            {"indicator_code": code, "value_date": value_date, "value": result.value,
-                             "previous_value": prev_value})
+            advance_cache_revision(s, code)
+            publish_on_commit(self.events, s, "IndicatorValueRecorded", code, "market-data-service",
+                              {"indicator_code": code, "value_date": value_date, "value": result.value,
+                               "previous_value": prev_value})
         return result

@@ -8,6 +8,7 @@ message Actor {
   string role = 2;
   string full_name = 3;
   string session_id = 4;
+  bool is_system = 5;
 }
 
 message Sort {

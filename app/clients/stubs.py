@@ -71,8 +71,9 @@ class RatePolicyStub(_LocalStub, RatePolicyClient):
     service_name = "rate-policy-service"
 
     def list_products(self, flt: ProductFilterDTO = ProductFilterDTO(), sort: Optional[SortDTO] = None,
-                      on_date: Optional[date] = None) -> list[ProductDTO]:
-        return self._call("list_products", flt, sort, on_date)
+                      on_date: Optional[date] = None,
+                      ids: Optional[Sequence[uuid.UUID]] = None) -> list[ProductDTO]:
+        return self._call("list_products", flt, sort, on_date, ids)
 
     def get_product(self, product_id: uuid.UUID) -> ProductDTO:
         return self._call("get_product", product_id)

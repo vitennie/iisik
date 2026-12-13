@@ -2,7 +2,7 @@ from datetime import date, datetime, timezone
 from decimal import Decimal
 
 from app.services.market_data.models import IndicatorValue, MarketIndicator
-from app.services.market_data.repository import MarketDataRepository
+from app.services.market_data.repository import MarketDataRepository, advance_cache_revision
 from app.shared.db import ServiceDatabase
 from app.shared.ids import stable_id
 
@@ -27,7 +27,9 @@ def seed(db: ServiceDatabase) -> None:
         if repo.list_indicators():
             return
         loaded = datetime(2026, 10, 1, 8, 0, tzinfo=timezone.utc)
+        advance_cache_revision(s, "catalog")
         for code, name, cur, source in INDICATORS:
+            advance_cache_revision(s, code)
             ind = MarketIndicator(id=stable_id(f"indicator:{code}"), code=code, name=name, currency=cur,
                                   unit="% годовых", source=source)
             repo.add(ind)

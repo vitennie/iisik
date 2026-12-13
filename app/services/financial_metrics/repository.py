@@ -14,11 +14,12 @@ class FinanceRepository:
     def list_periods(self) -> list[ReportingPeriod]:
         return list(self.s.scalars(select(ReportingPeriod).order_by(ReportingPeriod.period_start.desc())))
 
-    def get_period(self, period_id: uuid.UUID) -> Optional[ReportingPeriod]:
-        return self.s.get(ReportingPeriod, period_id)
+    def get_period(self, period_id: uuid.UUID, *, for_update: bool = False) -> Optional[ReportingPeriod]:
+        return self.s.get(ReportingPeriod, period_id, with_for_update=for_update)
 
-    def get_period_by_label(self, label: str) -> Optional[ReportingPeriod]:
-        return self.s.scalar(select(ReportingPeriod).where(ReportingPeriod.label == label))
+    def get_period_by_label(self, label: str, *, for_update: bool = False) -> Optional[ReportingPeriod]:
+        query = select(ReportingPeriod).where(ReportingPeriod.label == label)
+        return self.s.scalar(query.with_for_update() if for_update else query)
 
     def latest_closed(self) -> Optional[ReportingPeriod]:
         q = (select(ReportingPeriod).where(ReportingPeriod.status == "CLOSED")

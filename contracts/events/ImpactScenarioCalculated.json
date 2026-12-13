@@ -17,6 +17,8 @@
       "scenario_id": "e9a7...",
       "scenario_type": "FORECAST",
       "proposal_id": "a41f...",
+      "proposal_rate": "11.000",
+      "proposal_effective_from": "2026-10-01",
       "author_id": "51d0...",
       "horizon_months": 12,
       "nii_delta": "3412500.00",

@@ -23,6 +23,13 @@ class MarketIndicator(Base):
     values: Mapped[list["IndicatorValue"]] = relationship(back_populates="indicator")
 
 
+class CacheRevision(Base):
+    __tablename__ = "market_cache_revisions"
+
+    scope: Mapped[str] = mapped_column(String(40), primary_key=True)
+    version: Mapped[uuid.UUID] = mapped_column(Uuid)
+
+
 class IndicatorValue(Base):
     __tablename__ = "indicator_values"
     __table_args__ = (UniqueConstraint("indicator_id", "value_date", name="uq_indicator_value_date"),)

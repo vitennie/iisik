@@ -7,6 +7,7 @@ from typing import Optional
 from fastapi import Depends, FastAPI, Header, Request, Response
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
+from redis import Redis, RedisError
 
 from auth_service.config import AuthSettings, load_settings
 from auth_service.db import AuthDatabase
@@ -24,8 +25,8 @@ def build_service(settings: AuthSettings, redis_client=None) -> AuthService:
     if settings.seed_on_startup:
         seed(db, settings.password_iterations)
     if redis_client is None:
-        import redis
-        redis_client = redis.Redis.from_url(settings.redis_url, decode_responses=True)
+        redis_client = Redis.from_url(settings.redis_url, decode_responses=True,
+                                      socket_connect_timeout=1, socket_timeout=1)
     return AuthService(db, SessionStore(redis_client, settings.session_ttl), settings)
 
 
@@ -93,6 +94,12 @@ def create_app(service: Optional[AuthService] = None) -> FastAPI:
         headers = {"WWW-Authenticate": "Bearer"} if exc.status == 401 else None
         return JSONResponse(status_code=exc.status, headers=headers,
                             content={"code": exc.code, "message": exc.message, **exc.details})
+
+    @app.exception_handler(RedisError)
+    async def session_store_error(request: Request, exc: RedisError):
+        logging.getLogger("ratemon.auth").warning("session store unavailable error=%s", type(exc).__name__)
+        return JSONResponse(status_code=503, content={"code": "SERVICE_UNAVAILABLE",
+                                                     "message": "Хранилище сессий недоступно"})
 
     @app.post("/auth/login", tags=["auth"], summary="Вход: проверка пароля, создание сессии, выдача JWT")
     def login(body: LoginRequest, request: Request, service: AuthService = Depends(auth)):

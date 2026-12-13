@@ -26,7 +26,7 @@ message ListValuesRequest { string indicator_code = 1; string date_from = 2; str
 message ListValuesResponse { repeated IndicatorValue values = 1; }
 message RecordValueRequest { ratemon.common.v1.Actor actor = 1; string indicator_code = 2; string value_date = 3; string value = 4; }
 message GetStatisticsRequest { string indicator_code = 1; string date_from = 2; string date_to = 3; }
-message IndicatorStatistics { int32 count = 1; string min_value = 2; string max_value = 3; string avg_value = 4; string first_value = 5; string last_value = 6; string change = 7; }
+message IndicatorStatistics { int32 count = 1; string min_value = 2; string max_value = 3; string avg_value = 4; string first_value = 5; string last_value = 6; string change = 7; string indicator_code = 8; }
 
 service MarketDataService {
   rpc GetIndicator(GetIndicatorRequest) returns (MarketIndicator);

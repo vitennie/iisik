@@ -67,7 +67,8 @@ class MonitoringService:
             raise NotFoundError("Правило мониторинга", rule_id)
         return r
 
-    def current_value(self, rule_id: uuid.UUID, on_date: Optional[date] = None) -> Optional[Decimal]:
+    def current_value(self, rule_id: uuid.UUID, on_date: Optional[date] = None, *,
+                      strict: bool = False) -> Optional[Decimal]:
         on_date = on_date or date.today()
         with self.db.session() as s:
             r = self._rule(MonitoringRepository(s), rule_id)
@@ -77,6 +78,8 @@ class MonitoringService:
         try:
             rates = self.rate_policy.get_current_rates([product_id], on_date)
         except ServiceUnavailableError:
+            if strict:
+                raise
             return None
         if not rates:
             return None
@@ -109,7 +112,7 @@ class MonitoringService:
                                       field="productId")
             if not Decimal("0") <= threshold <= Decimal("20"):
                 raise ValidationError("Порог ЧПМ должен быть в диапазоне от 0 до 20 %", field="threshold")
-        with self.db.session() as s:
+        with self.db.event_transaction() as s:
             repo = MonitoringRepository(s)
             if repo.same_rule(rule_type.value, product_id, comparison.value):
                 raise PreconditionError("Такое правило для этого объекта уже действует")
@@ -119,12 +122,11 @@ class MonitoringService:
                                   created_at=datetime.now(timezone.utc))
             repo.add(rule)
             s.flush()
-            rule_id = rule.id
-        if rule_type == RuleType.SPREAD_TO_BENCHMARK:
-            self.evaluate_rule(rule_id)
-        else:
-            self.evaluate_rule(rule_id, self._latest_nim())
-        return self.get_rule(rule_id)
+            if rule_type == RuleType.SPREAD_TO_BENCHMARK:
+                self.evaluate_rule(rule.id, strict=True)
+            else:
+                self.evaluate_rule(rule.id, self._latest_nim(), strict=True)
+            return rule_dto(rule)
 
     def _latest_nim(self) -> Optional[Decimal]:
         with self.db.session() as s:
@@ -132,9 +134,10 @@ class MonitoringService:
                       if r.last_value is not None]
             return values[0] if values else None
 
-    def evaluate_rule(self, rule_id: uuid.UUID, value: Optional[Decimal] = None) -> Optional[AlertDTO]:
+    def evaluate_rule(self, rule_id: uuid.UUID, value: Optional[Decimal] = None, *,
+                      strict: bool = False) -> Optional[AlertDTO]:
         if value is None:
-            value = self.current_value(rule_id)
+            value = self.current_value(rule_id, strict=strict)
         if value is None:
             return None
         now = datetime.now(timezone.utc)
@@ -159,17 +162,18 @@ class MonitoringService:
             repo.add(alert)
             s.flush()
             result = alert_dto(alert)
-        recipients = self._users_with(UserRole.RISK_MANAGER, UserRole.RATE_MANAGER)
+        recipients = self._users_with(UserRole.RISK_MANAGER, UserRole.RATE_MANAGER, strict=strict)
         self._notify(recipients, "AlertRaised", "Нарушено правило мониторинга", result.message, result.id)
         return result
 
-    def _users_with(self, *roles: UserRole) -> list[uuid.UUID]:
+    def _users_with(self, *roles: UserRole, strict: bool = False) -> list[uuid.UUID]:
         ids: list[uuid.UUID] = []
         for role in roles:
             try:
                 ids += [u.id for u in self.users.list_users(role, only_active=True)]
             except ServiceUnavailableError:
-                pass
+                if strict:
+                    raise
         return ids
 
     def _notify(self, recipients: Iterable[uuid.UUID], event_type: str, title: str, body: str,
@@ -271,24 +275,24 @@ class MonitoringService:
         for r in rules:
             p = products.get(r.product_id)
             if p is not None and p.benchmark_code == pl["indicator_code"]:
-                self.evaluate_rule(r.id)
+                self.evaluate_rule(r.id, strict=True)
 
     def on_product_rate_changed(self, event) -> None:
         for r in self._spread_rules_for([uuid.UUID(event.payload["product_id"])]):
-            self.evaluate_rule(r.id)
+            self.evaluate_rule(r.id, strict=True)
 
     def on_period_metrics_calculated(self, event) -> None:
         nim = Decimal(event.payload["nim"])
         with self.db.session() as s:
             rule_ids = [r.id for r in MonitoringRepository(s).rules_by(RuleType.MIN_NIM.value)]
         for rid in rule_ids:
-            self.evaluate_rule(rid, nim)
+            self.evaluate_rule(rid, nim, strict=True)
 
     def on_rate_proposal_submitted(self, event) -> None:
         pl = event.payload
         body = (f"{pl['product_name']}: {pl['current_rate']} % → {pl['proposed_rate']} % "
                 f"с {date.fromisoformat(pl['effective_from']).strftime('%d.%m.%Y')}")
-        self._notify(self._users_with(UserRole.ALCO_MEMBER), event.event_type,
+        self._notify(self._users_with(UserRole.ALCO_MEMBER, strict=True), event.event_type,
                      "Предложение направлено на КУАП", body)
 
     def on_rate_proposal_decided(self, event) -> None:
@@ -302,4 +306,4 @@ class MonitoringService:
         pl = event.payload
         delta = f"; изменение ЧПД {pl['nii_delta']} BYN" if pl.get("nii_delta") else ""
         self._notify([uuid.UUID(pl["author_id"])], event.event_type, "Расчет сценария завершен",
-                     f"Сценарий «{pl['name']}» рассчитан{delta}")
+                     f"Сценарий «{pl.get('name', pl['scenario_id'])}» рассчитан{delta}")

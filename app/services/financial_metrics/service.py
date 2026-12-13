@@ -8,7 +8,7 @@ from typing import Optional, Sequence
 
 from app.clients.dto import (BankPeriodMetricsDTO, MetricsTrendPointDTO, PortfolioGroupDTO, PortfolioSummaryDTO,
                              ProductFilterDTO, ProductPeriodFactDTO, ReportingPeriodDTO, SortDTO)
-from app.clients.events import EventPublisher
+from app.clients.events import EventPublisher, publish_on_commit
 from app.clients.interfaces import RatePolicyClient
 from app.services.financial_metrics.models import BankPeriodMetrics, ProductPeriodFact, ReportingPeriod
 from app.services.financial_metrics.repository import FinanceRepository
@@ -91,8 +91,8 @@ class FinancialMetricsService:
             return period_dto(self._period(FinanceRepository(s), period_id))
 
     @staticmethod
-    def _period(repo: FinanceRepository, period_id: uuid.UUID) -> ReportingPeriod:
-        p = repo.get_period(period_id)
+    def _period(repo: FinanceRepository, period_id: uuid.UUID, *, for_update: bool = False) -> ReportingPeriod:
+        p = repo.get_period(period_id, for_update=for_update)
         if p is None:
             raise NotFoundError("Отчетный период", period_id)
         return p
@@ -184,7 +184,7 @@ class FinancialMetricsService:
         now = datetime.now(timezone.utc)
         with self.db.session() as s:
             repo = FinanceRepository(s)
-            period = repo.get_period_by_label(label)
+            period = repo.get_period_by_label(label, for_update=True)
             if period is None:
                 period = ReportingPeriod(id=stable_id(f"period:{label}"), label=label,
                                          period_start=period_start, period_end=period_end, status="OPEN")
@@ -220,7 +220,7 @@ class FinancialMetricsService:
         closed_at = closed_at or datetime.now(timezone.utc)
         with self.db.session() as s:
             repo = FinanceRepository(s)
-            period = self._period(repo, period_id)
+            period = self._period(repo, period_id, for_update=True)
             if period.status == PeriodStatus.CLOSED.value:
                 raise PreconditionError(f"Период {period.label} уже закрыт")
             previous_open = [p for p in repo.list_periods()
@@ -235,5 +235,5 @@ class FinancialMetricsService:
             s.flush()
             result = period_dto(period)
             payload = {"period_id": period.id, "label": period.label, **values}
-        self.events.publish("PeriodMetricsCalculated", period_id, PRODUCER, payload)
+            publish_on_commit(self.events, s, "PeriodMetricsCalculated", period_id, PRODUCER, payload)
         return result

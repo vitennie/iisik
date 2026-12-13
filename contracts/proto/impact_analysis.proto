@@ -31,6 +31,8 @@ message Scenario {
   int32 horizon_months = 5;
   string author_id = 6;
   repeated ScenarioResult results = 7;
+  string created_at = 8;
+  string calculated_at = 9;
 }
 
 message GetScenarioRequest { string id = 1; }
@@ -45,7 +47,11 @@ message RunRetrospectiveRequest {
   string period_after_id = 4; ratemon.common.v1.Actor actor = 5;
 }
 message PreviewRequest { string base_period_id = 1; int32 horizon_months = 2; repeated RateChange changes = 3; }
-message PreviewResponse { repeated ScenarioResult results = 1; string nii_delta = 2; string nim_delta = 3; }
+message PreviewResponse { repeated ScenarioResult results = 1; string nii_delta = 2; string nim_delta = 3; int32 horizon_months = 4; }
+message ScenarioRateChange { string product_id = 1; string product_type = 2; string base_balance = 3; string current_rate = 4; string new_rate = 5; string volume_change_pct = 6; }
+message ListRateChangesResponse { repeated ScenarioRateChange changes = 1; }
+message ListResultsRequest { string scenario_id = 1; string product_id = 2; }
+message ListResultsResponse { repeated ScenarioResult results = 1; }
 
 service ImpactAnalysisService {
   rpc GetScenarioSummary(GetScenarioRequest) returns (ScenarioSummary);
@@ -54,4 +60,6 @@ service ImpactAnalysisService {
   rpc Preview(PreviewRequest) returns (PreviewResponse);
   rpc RunForecast(RunForecastRequest) returns (Scenario);
   rpc RunRetrospective(RunRetrospectiveRequest) returns (Scenario);
+  rpc ListRateChanges(GetScenarioRequest) returns (ListRateChangesResponse);
+  rpc ListResults(ListResultsRequest) returns (ListResultsResponse);
 }
